@@ -1,9 +1,12 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <AgentFrameworkVersion Condition="'$(AgentFrameworkVersion)' == ''">1.19.0</AgentFrameworkVersion>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Keep Agent Framework's transitive JSON dependency on the patched servicing release. -->
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <PackageVersion Include="StackExchange.Redis" Version="2.12.14" />
     <PackageVersion Include="Microsoft.Agents.AI" Version="$(AgentFrameworkVersion)" />
     <PackageVersion Include="Microsoft.Agents.AI.DevUI" Version="1.19.0-preview.260822.1" />

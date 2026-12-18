@@ -1,6 +1,6 @@
 # C# notebooks
 
-These Jupyter notebooks demonstrate Redis Iris Agent Memory, Context Retriever, POCO modeling, and their integration with Microsoft Agent Framework.
+These Jupyter notebooks demonstrate Redis Iris Agent Memory, Context Retriever, POCO modeling, Intent Router, and their integration with Microsoft Agent Framework.
 
 For server-side custom memory types and attribute filtering, use the [compiled example](../../samples/RedisIrisCustomMemory) and [guide](../../docs/modules/ROOT/pages/custom-memory-types.adoc). The legacy in-memory notebook fixture deliberately rejects attribute filters; use a current Iris deployment for these operations.
 
@@ -23,7 +23,7 @@ For server-side custom memory types and attribute filtering, use the [compiled e
    dotnet build ms-agent-framework-redis.slnx --configuration Release
    ```
 
-4. For notebooks 01–09, start with a fresh `.NET (C#)` kernel whose working directory is `notebooks/csharp`. Assembly references and `#load` paths are relative to that directory. Notebook 00 has separate executable PowerShell and Bash versions. Run cells in order and dispose connections at the end, including after a failed live call. Clear outputs before committing or sharing executed notebooks.
+4. For notebooks 01–11, start with a fresh `.NET (C#)` kernel whose working directory is `notebooks/csharp`. Assembly references and `#load` paths are relative to that directory. Notebook 00 has separate executable PowerShell and Bash versions. Run cells in order and dispose connections at the end, including after a failed live call. Clear outputs before committing or sharing executed notebooks.
 
 Before committing, clear all outputs and execution counts. CI checks every tracked
 `.ipynb` without running notebook cells. Run the same check from the repository root:
@@ -81,3 +81,18 @@ In 06, set `runLiveContextChecks = true` to read the travel fixture from noteboo
 The independent `runLiveRamChecks = true` switch requires an ownership-enforcing RAM deployment and `REDIS_IRIS_RAM_DELEGATED_USERS_FILE`. Its private JSON array has two objects with `subject`, `accessToken`, `expiresAt`, and `sessionId`; each session must already contain synthetic events belonging to that signed subject. Relative file paths resolve from the repository root. Keep tokens under ignored `secrets/`, never in cells. Both own reads must succeed before cross-user 403/404 checks. This section validates session reads, not LTM isolation or complete service authorization. Disabled live checks print `NOT RUN`.
 
 - [09 — Direct long-term memory](09-direct-long-term-memory.ipynb) — creates, recalls, and corrects a synthetic preference with stable IDs, replay keys, revision checks, and cleanup. Requires a current Iris store and connection values in the kernel environment.
+
+## Intent Router
+
+- [10 — Create intents and route to native agents](10-intent-authoring-and-agent-routing.ipynb) — creates unique intents with agent targets, inspects matches, edits with revisions, and routes through native `ChatClientAgent` instances using `RunAsync`, `RunStreamingAsync`, and session snapshots. Run against a dedicated existing router. Set `IRIS_INTENT_ROUTER_URL`, `IRIS_INTENT_ROUTER_ID`, `IRIS_INTENT_ROUTER_WRITE_API_KEY`, and `IRIS_INTENT_ROUTER_API_KEY` in the repository root `.env.local` or the kernel environment. The agent section additionally needs `OPENAI_API_KEY` and optionally `OPENAI_MODEL`. Like the Context Retriever notebooks, it uses [context-notebook.csx](context-notebook.csx), honors `REDIS_IRIS_ENV_FILE` (dotenv or JSON), and lets environment variables override file values. Restart the kernel after editing the configuration file. Its cleanup deletes only this run's uniquely named intents.
+- [11 — Native routing and session lab](11-native-agent-routing-lab.ipynb) — offline assertions for specialist histories, routing-session restoration, follow-up policy, authorization revocation, ambiguity, fallback, and streaming. Uses the real Agent Framework agents with [fixed notebook fixtures](intent-router-lab.csx); requires no service or model credentials and does not measure semantic accuracy.
+
+Both require the Release assemblies and a fresh C# kernel in `notebooks/csharp`. Router provisioning and key issuance remain console/CLI operations. Runtime routing supports registered `agent` targets with no dispatch arguments. See the [guide](../../docs/modules/ROOT/pages/intent-router.adoc) for integration boundaries.
+
+Validate the new examples without contacting Iris or OpenAI:
+
+```bash
+python3 eng/validate-notebooks.py --prefix 10- --prefix 11-
+```
+
+Run this command from the repository root with the notebook Python dependencies and a registered `.net-csharp` kernel. It compiles notebook 10 without invoking it and executes notebook 11 in memory, leaving saved outputs empty.

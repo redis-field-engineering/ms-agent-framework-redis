@@ -24,3 +24,5 @@ To resume a conversation after a restart, preserve the Agent Framework session s
 History windows, summary length, recall filters, similarity thresholds, and recalled-text budgets are configurable. History loads and writes fail closed by default; recall defaults to continuing without memories on an operation failure. The default mapper persists user and assistant text, so it does not reconstruct a full tool-call or multimodal transcript. See the https://github.com/redis-field-engineering/ms-agent-framework-redis/blob/main/samples/RedisIrisPersistentAgent/README.md[persistent sample] for a complete application.
 
 Context Retriever is optional for memory-only applications. It complements remembered preferences with current records, such as a traveler's flight reservation. See the xref:context-retriever.adoc[Context Retriever guide] for per-user tool authorization and credential rotation.
+
+For native agent dispatch before providers run, see xref:intent-router.adoc[Intent Router].

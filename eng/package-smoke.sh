@@ -25,7 +25,7 @@ p.joinpath('Program.cs').write_text('''using Redis.Iris.AgentFramework;
 using Redis.Iris.AgentMemory;
 using Redis.Iris.ContextRetriever;
 using Redis.Iris.ContextRetriever.Modeling;
-var types = new[] { typeof(RedisIrisAgentMemoryOptions), typeof(RedisAgentMemoryClient), typeof(ContextRetrieverClientCache), typeof(ContextDataModel), typeof(Redis.AgentFramework.SessionStore.RedisAgentSessionStore) };
+var types = new[] { typeof(RedisIrisAgentMemoryOptions), typeof(RedisIntentRoutingAgent), typeof(Redis.Iris.IntentRouter.RedisIntentRouterClient), typeof(RedisAgentMemoryClient), typeof(ContextRetrieverClientCache), typeof(ContextDataModel), typeof(Redis.AgentFramework.SessionStore.RedisAgentSessionStore) };
 foreach (var type in types) Console.WriteLine(type.FullName);
 ''')
 PY

@@ -75,3 +75,8 @@ Clear outputs and execution counts before sharing or committing:
 ----
 python3 eng/check-notebook-outputs.py
 ----
+
+== Intent Router notebooks
+
+The {source-url}/notebooks/csharp/10-intent-authoring-and-agent-routing.ipynb[live intent authoring notebook] creates intent targets and routes requests to native specialist agents.
+The {source-url}/notebooks/csharp/11-native-agent-routing-lab.ipynb[offline routing lab] verifies streaming, fallback, authorization, and session restoration without service credentials. See xref:intent-router.adoc[the integration guide].

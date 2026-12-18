@@ -1,4 +1,4 @@
-// Shared configuration for notebooks 03–05. Never display this configuration or credential bundles.
+// Shared configuration for Context Retriever and Intent Router notebooks. Never display this configuration or credential bundles.
 using System;
 using System.Collections.Generic;
 using System.IO;
