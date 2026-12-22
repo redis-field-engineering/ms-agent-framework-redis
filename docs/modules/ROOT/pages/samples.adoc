@@ -75,3 +75,26 @@ Clear outputs and execution counts before sharing or committing:
 ----
 python3 eng/check-notebook-outputs.py
 ----
+
+== Intent Router samples and notebooks
+
+The {source-url}/samples/RedisIrisIntentRouting/README.md[standalone console sample] creates travel intents, inspects matches, and streams a conversation through native specialist agents.
+Its `/restore` command recreates the routing agent from a session snapshot.
+Authoring and matching need only an existing router and the appropriate scoped key; chat also needs OpenAI.
+
+[source,bash]
+----
+./scripts/run-intent-routing-demo.sh seed my_travel_demo
+./scripts/run-intent-routing-demo.sh match "Change my flight"
+./scripts/run-intent-routing-demo.sh chat
+./scripts/run-intent-routing-demo.sh delete my_travel_demo
+----
+
+The runner loads the repository root `.env.local`.
+Set `DEVUI_INTENT_ROUTING_ENABLED=true` and the router's runtime connection values to add `redis-iris-travel-router` to the DevUI agent selector.
+The console and DevUI share the same intent definitions and target registry.
+The DevUI specialists retain the caller's authorized memory and Context Retriever access, with independent specialist histories and caller-isolated session snapshots.
+Follow the {source-url}/samples/RedisIrisDevUI/README.md#intent-routing[DevUI routing walkthrough].
+
+The {source-url}/notebooks/csharp/10-intent-authoring-and-agent-routing.ipynb[live intent authoring notebook] creates intent targets and routes requests to native specialist agents.
+The {source-url}/notebooks/csharp/11-native-agent-routing-lab.ipynb[offline routing lab] verifies streaming, fallback, authorization, and session restoration without service credentials. See xref:intent-router.adoc[the integration guide].

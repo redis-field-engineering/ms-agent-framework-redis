@@ -11,6 +11,8 @@
 * Context Retriever
 ** xref:context-retriever.adoc[Tools and authorization]
 ** xref:context-retriever-modeling.adoc[POCO modeling and management]
+* Intent Router
+** xref:intent-router.adoc[Intent Router and agent dispatch]
 * Reference and operations
 ** xref:packages.adoc[Packages and compatibility]
 ** xref:security.adoc[Security model]

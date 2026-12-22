@@ -25,7 +25,7 @@ p.joinpath('Program.cs').write_text('''using Redis.Iris.AgentFramework;
 using Redis.Iris.AgentMemory;
 using Redis.Iris.ContextRetriever;
 using Redis.Iris.ContextRetriever.Modeling;
-var types = new[] { typeof(RedisIrisAgentMemoryOptions), typeof(RedisAgentMemoryClient), typeof(ContextRetrieverClientCache), typeof(ContextDataModel), typeof(Redis.AgentFramework.SessionStore.RedisAgentSessionStore) };
+var types = new[] { typeof(RedisIrisAgentMemoryOptions), typeof(RedisIntentRoutingAgent), typeof(RedisIntentAgentBuilderExtensions), typeof(RedisIntentMiddlewareOptions), typeof(RedisIntentMiddlewareRoute), typeof(RedisIntentMiddlewareContext), typeof(RedisIntentRoutingChatClient), typeof(RedisIntentModelRoutingOptions), typeof(RedisIntentModelProfile), typeof(RedisIntentSelector), typeof(RedisIntentSelectionOptions), typeof(RedisIntentInvocationContext), typeof(Redis.Iris.IntentRouter.RedisIntentRouterClient), typeof(RedisAgentMemoryClient), typeof(ContextRetrieverClientCache), typeof(ContextDataModel), typeof(Redis.AgentFramework.SessionStore.RedisAgentSessionStore) };
 foreach (var type in types) Console.WriteLine(type.FullName);
 ''')
 PY
@@ -40,6 +40,19 @@ from pathlib import Path
 root = Path(sys.argv[1])
 assets = json.loads((root / 'obj/project.assets.json').read_text())
 assert not any(name.startswith(('Redis.Iris.ContextRetriever.Management/', 'Redis.Iris.AgentMemory.Management/')) for name in assets['libraries'])
+# SessionStore already depends on Hosting, which brings Workflows. Verify the Iris
+# integration's own dependency closure independently of that separate package.
+for target in assets['targets'].values():
+    by_name = {key.split('/')[0]: value for key, value in target.items()}
+    pending = ['Redis.Iris.AgentFramework']
+    visited = set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        pending.extend(by_name[name].get('dependencies', {}))
+    assert 'Microsoft.Agents.AI.Workflows' not in visited
 project = root / 'Consumer.csproj'
 project.write_text(project.read_text().replace('</ItemGroup>',
     f'<PackageReference Include="Redis.Iris.ContextRetriever.Management" Version="[{sys.argv[2]}]" /><PackageReference Include="Redis.Iris.AgentMemory.Management" Version="[{sys.argv[2]}]" /></ItemGroup>'))

@@ -13,6 +13,7 @@ EXPECTED = {
     "Redis.Iris.ContextRetriever.Management",
     "Redis.Iris.ContextRetriever",
     "Redis.Iris.AgentFramework",
+    "Redis.Iris.IntentRouter",
 }
 
 

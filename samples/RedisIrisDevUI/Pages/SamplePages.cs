@@ -8,7 +8,8 @@ internal static class SamplePages
         TravelUser user,
         int shortTermWindow,
         bool multiUser,
-        bool accessTokenInspectorEnabled) => $$"""
+        bool accessTokenInspectorEnabled,
+        bool intentRoutingEnabled = false) => $$"""
         <!doctype html>
         <html lang="en">
         <head><meta charset="utf-8"><title>Redis Iris + Microsoft Agent Framework</title></head>
@@ -30,6 +31,17 @@ internal static class SamplePages
             <li>Continue the same conversation to see the bounded short-term window.</li>
             <li>After RAM promotion runs, start a new DevUI conversation and ask what it remembers.</li>
           </ol>
+          <h2>Intent routing</h2>
+          {{(intentRoutingEnabled ? """
+          <p>In <a href="/devui">DevUI</a>, select <strong>redis-iris-travel-router</strong> to classify each turn with Iris and run a travel specialist. The original travel assistant remains available for comparison.</p>
+          <table><thead><tr><th>Try saying</th><th>Specialist</th></tr></thead><tbody>
+            <tr><td>Change my flight</td><td>flights</td></tr>
+            <tr><td>Find my hotel reservation</td><td>hotels</td></tr>
+            <tr><td>Unmatched or ambiguous requests</td><td>general</td></tr>
+          </tbody></table>
+          <p>Each specialist has its own conversation history and uses your authorized memory and travel context. A new turn is classified again; include the travel topic in follow-up questions. Matches depend on the intents configured in your router.</p>
+          <p>Routing traces in Jaeger show the selection reason. The console sample's <code>match</code> command displays candidate intents and scores without invoking a model.</p>
+          """ : "<p>Routing is not enabled. Follow the Intent Router section of the DevUI sample README to create travel intents and enable the routed assistant.</p>")}}
           <h2>RAM inspection</h2>
           <p><a href="/api/ram">List this owner's sessions and long-term memories as JSON</a>.</p>
           <p>Inspect one session, including its summary and events, at <code>/api/ram/sessions/{sessionId}</code>.</p>

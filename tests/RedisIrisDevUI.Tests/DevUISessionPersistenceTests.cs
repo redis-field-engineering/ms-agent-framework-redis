@@ -13,12 +13,36 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Redis.Iris.AgentFramework;
+using Redis.Iris.IntentRouter;
+using RedisIrisSamples;
 using Xunit;
 
 namespace RedisIrisDevUI.Tests;
 
 public sealed class DevUISessionPersistenceTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoutingRestoresSpecialistSessionsAndIsolatesCallers(bool stream)
+    {
+        await using var host = await TestHost.StartAsync(routing: true);
+        var conversation = await host.CreateConversationAsync();
+        Assert.Contains("agent=flights;turn=1;inputs=1", await host.RunAsync(conversation, stream, "flight"));
+        Assert.Contains("agent=hotels;turn=1;inputs=1", await host.RunAsync(conversation, stream, "hotel"));
+        Assert.Contains("agent=flights;turn=2;inputs=1", await host.RunAsync(conversation, stream, "flight"));
+        Assert.Contains("agent=general;turn=1;inputs=1", await host.RunAsync(conversation, stream, "hello"));
+        AssertFailed(await host.RunAsync(conversation, stream, "unknown", expectFailure: true), stream);
+        Assert.Equal(4, host.Store.Saves);
+        host.Http.DefaultRequestHeaders.Remove("X-Test-User");
+        host.Http.DefaultRequestHeaders.Add("X-Test-User", "bob");
+        Assert.Contains("agent=flights;turn=1;inputs=1", await host.RunAsync(conversation, stream, "flight"));
+        host.Http.DefaultRequestHeaders.Remove("X-Test-User");
+        host.Http.DefaultRequestHeaders.Add("X-Test-User", "alice");
+        Assert.Contains("agent=flights;turn=3;inputs=1", await host.RunAsync(conversation, stream, "flight"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -116,9 +140,9 @@ public sealed class DevUISessionPersistenceTests
         Assert.Equal(0, host.Store.Reads);
     }
 
-    private static object Body(string conversation, bool stream, string input) => new
+    private static object Body(string conversation, bool stream, string input, string agentName = "test-agent") => new
     {
-        metadata = new { entity_id = "test-agent" },
+        metadata = new { entity_id = agentName },
         input,
         conversation,
         stream,
@@ -130,13 +154,13 @@ public sealed class DevUISessionPersistenceTests
         Assert.DoesNotContain(stream ? "response.completed" : "\"status\":\"completed\"", body);
     }
 
-    private sealed class TestHost(WebApplication app, HttpClient http, StatefulAgent agent, RecordingStore store) : IAsyncDisposable
+    private sealed class TestHost(WebApplication app, HttpClient http, StatefulAgent agent, RecordingStore store, string agentName) : IAsyncDisposable
     {
         public HttpClient Http { get; } = http;
         public StatefulAgent Agent { get; } = agent;
         public RecordingStore Store { get; } = store;
 
-        public static async Task<TestHost> StartAsync()
+        public static async Task<TestHost> StartAsync(bool routing = false)
         {
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -144,8 +168,12 @@ public sealed class DevUISessionPersistenceTests
             builder.Services.AddHttpContextAccessor();
             builder.Services.AddSingleton<AgentIsolationKeyProvider, TestIsolation>();
             var agent = new StatefulAgent();
+            AIAgent hosted = routing
+                ? TravelIntentDemo.CreateRouter(new TestMatcher(), (target, _) => new StatefulAgent(target))
+                : agent;
             var store = new RecordingStore();
-            builder.AddAIAgent("test-agent", (services, name) => new DevUISessionAgent(agent,
+            var agentName = hosted.Name!;
+            builder.AddAIAgent(agentName, (services, name) => new DevUISessionAgent(hosted,
                 services.GetRequiredKeyedService<AgentSessionStore>(name), services.GetRequiredService<IHttpContextAccessor>()))
                 .WithSessionStore(store);
             builder.Services.AddOpenAIResponses();
@@ -157,21 +185,22 @@ public sealed class DevUISessionPersistenceTests
             await app.StartAsync();
             var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
             http.DefaultRequestHeaders.Add("X-Test-User", "alice");
-            return new(app, http, agent, store);
+            return new(app, http, agent, store, agentName);
         }
 
         public async Task<string> CreateConversationAsync()
         {
-            using var response = await Http.PostAsJsonAsync("/v1/conversations", new { metadata = new { agent_id = "test-agent" } });
+            using var response = await Http.PostAsJsonAsync("/v1/conversations", new { metadata = new { agent_id = agentName } });
             response.EnsureSuccessStatusCode();
             return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
         }
 
         public async Task<string> RunAsync(string conversation, bool stream, string input = "hello", bool expectFailure = false)
         {
-            using var response = await Http.PostAsJsonAsync("/v1/responses", Body(conversation, stream, input));
-            Assert.Equal(expectFailure && !stream ? HttpStatusCode.InternalServerError : HttpStatusCode.OK, response.StatusCode);
-            return await response.Content.ReadAsStringAsync();
+            using var response = await Http.PostAsJsonAsync("/v1/responses", Body(conversation, stream, input, agentName));
+            var content = await response.Content.ReadAsStringAsync();
+            Assert.True(response.StatusCode == (expectFailure && !stream ? HttpStatusCode.InternalServerError : HttpStatusCode.OK), content);
+            return content;
         }
 
         public async ValueTask DisposeAsync()
@@ -212,9 +241,21 @@ public sealed class DevUISessionPersistenceTests
 
     private sealed class TestSession(AgentSessionStateBag state) : AgentSession(state);
 
-    private sealed class StatefulAgent : AIAgent
+    private sealed class TestMatcher : IIntentMatcher
     {
-        public override string Name => "test-agent";
+        public Task<IntentMatchResult> MatchAsync(IntentMatchRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new IntentMatchResult(request.Query switch
+            {
+                "flight" => [new("test_flight_change", 0.95, new("agent", "flights"))],
+                "hotel" => [new("test_hotel_help", 0.95, new("agent", "hotels"))],
+                "unknown" => [new("unknown", 0.95, new("agent", "unregistered"))],
+                _ => [],
+            }));
+    }
+
+    private sealed class StatefulAgent(string name = "test-agent") : AIAgent
+    {
+        public override string Name => name;
         protected override string IdCore => Name;
         public ConcurrentQueue<AgentSession> Sessions { get; } = new();
         public TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -239,7 +280,7 @@ public sealed class DevUISessionPersistenceTests
                 try { await Task.Delay(Timeout.Infinite, cancellationToken); }
                 finally { Cancelled.TrySetResult(); }
             }
-            yield return new AgentResponseUpdate(ChatRole.Assistant, $"{identity};turn={count};inputs={input.Length}");
+            yield return new AgentResponseUpdate(ChatRole.Assistant, $"{identity};agent={Name};turn={count};inputs={input.Length}");
         }
     }
 }

@@ -1,0 +1,274 @@
+= Intent Router and native agent routing
+
+`Redis.Iris.IntentRouter` is a standalone client for the Iris Intent Router data-plane v1 API.
+It matches text, authors intents and examples, and checks router health.
+`Redis.Iris.AgentFramework` includes it and adds specialist routing, native agent middleware, and per-invocation model routing.
+
+Start with the {source-url}/notebooks/csharp/10-intent-authoring-and-agent-routing.ipynb[live authoring and routing notebook]
+or the {source-url}/notebooks/csharp/11-native-agent-routing-lab.ipynb[offline native routing lab].
+
+== Provision and connect
+
+Create a router and agent keys using the https://redis.io/docs/latest/operate/iris/intent-router/create-router/[Redis Cloud console]
+or the Iris CLI. Router lifecycle management and Identity Service key issuance are not implemented by this package.
+Use a router-scoped `read` key in the agent host and a separate `write` key in authoring tools.
+The endpoint is the data-plane base URL, optionally including a gateway prefix, without `/iris/data/v1/...`.
+The client appends `/iris/data/v1/intent/routers/\{routerId}`.
+
+[source,csharp]
+----
+services.AddRedisIntentRouter(new IntentRouterClientOptions
+{
+    Endpoint = new Uri(endpoint),
+    RouterId = routerId,
+}, credentialProvider);
+----
+
+This registers `IRedisIntentRouterClient` and the smaller read-only `IIntentMatcher` interface.
+The credential provider is invoked for every HTTP request, allowing key rotation.
+The registration disables redirects, cookies, and built-in HTTP logging.
+When constructing `RedisIntentRouterClient` directly, supply a caller-owned `HttpClient` with redirects and cookies disabled.
+HTTPS is required except on loopback. The client performs no automatic retries.
+
+== Author intents
+
+[source,csharp]
+----
+var intent = await authoring.UpsertIntentAsync("flight_change",
+    new IntentUpsertRequest(
+        Examples: ["Change my flight", "Move my departure to Friday"],
+        Target: new IntentTarget("agent", "flights"),
+        MinScore: 0.7),
+    createOnly: true);
+
+await authoring.UpdateIntentAsync("flight_change", new IntentUpdateRequest
+{
+    MinScore = IntentPatchField<double?>.Set(null),
+    ExpectedRevision = intent.Revision,
+});
+----
+
+The upsert replaces the entire definition, including examples; `createOnly` sends `If-None-Match: *`.
+A patch preserves omitted fields. `Set(null)` explicitly clears a field, including restoring threshold inheritance.
+`ExpectedRevision` protects configuration changes; a conflict throws `IntentRouterException` with HTTP 412.
+Read and review the new revision before retrying. Example mutations do not advance the configuration revision.
+
+The client also supports bulk intent authoring, separate example operations, intent deletion, and `ClearIntentsAsync`.
+Clearing removes every intent in the router; notebooks instead delete only their uniquely named intents.
+List calls return one `IntentPage<T>`; pass `NextCursor` until it is null.
+
+== Match and dispatch
+
+`MatchAsync(new IntentMatchRequest(query, Limit: 2))` returns ranked candidates.
+Empty `Items` means a successful miss, not a service failure. Scores are similarity values rather than calibrated probabilities.
+Leaving `MinScore` unset preserves individual intent thresholds and the router default.
+A supplied threshold overrides both. Query length is limited to 2,048 characters; the integration does not silently truncate text.
+
+[source,csharp]
+----
+AIAgent router = new RedisIntentRoutingAgent(matcher, new RedisIntentRoutingOptions
+{
+    Id = "travel-router",
+    Agents = new Dictionary<string, AIAgent>
+    {
+        ["flights"] = flightAgent,
+        ["hotels"] = hotelAgent,
+        ["general"] = generalAgent,
+    },
+    FallbackTarget = "general",
+    MinimumScoreMargin = 0.05,
+});
+
+AgentSession session = await router.CreateSessionAsync();
+Console.WriteLine((await router.RunAsync("Change my flight", session)).Text);
+await foreach (var update in router.RunStreamingAsync("Find my hotel", session))
+    Console.Write(update.Text);
+----
+
+Specialists are ordinary `AIAgent` instances, including `ChatClientAgent` created using `AsAIAgent`.
+The adapter classifies the latest user message's text by default and forwards all supplied messages and run options unchanged.
+Supply the current turn, not a replayed transcript. `QuerySelector` can explicitly construct different classification text.
+Routing occurs before the selected specialist invokes its history and context providers.
+
+Only `target.type = "agent"` with a registered `target.ref` is executable.
+Missing targets, unknown references, other target types, and nonempty `target.args` fail closed.
+Static target arguments are not automatically applied to run options or treated as model instructions.
+The raw client still exposes arbitrary target types and arguments for applications implementing their own dispatch.
+
+== Routing policy
+
+[cols="1,3",options="header"]
+|===
+|Option |Behavior
+|`FallbackTarget` |Registered target for empty matches, ambiguous matches, or missing classifiable text. Without it these cases throw.
+|`MinimumScoreMargin` |The top two scores must differ by more than this value. Default zero rejects exact ties. The example value 0.05 requires evaluation for your corpus.
+|`SelectTargetAsync` |Trusted host policy called before matching. Return a registered target to retain an interaction, or null to classify. The adapter does not pin automatically.
+|`AuthorizeTargetAsync` |Per-turn target authorization, including retained and fallback targets. A false result throws without choosing another target. If omitted, registry membership is the only adapter-level check.
+|`FallbackOnTransientFailure` |Defaults to false. Opt-in fallback for match timeouts, router-not-serving, embedding dependency outages, and service unavailability. Does not mask authentication, permission, suspension, malformed-response, or specialist errors.
+|===
+
+Use the selection hook to retain a specialist for short follow-ups and pending tool-approval responses.
+Without such a policy, input without user text follows the no-input fallback path.
+Keep caller identity and permission checks in trusted host code; neither prompt content nor a restored session grants access.
+An `IIntentMatcher` can also be called from a native workflow executor, with its decision consumed by conditional edges.
+The conditional workflow remains a sample; the library has no Workflows dependency.
+
+== Native agent middleware
+
+Use `UseRedisIntentRouting` on the native `AIAgentBuilder` to handle some intents
+in code and forward others to the existing agent. Target types are configurable:
+this example expects intents authored with `new IntentTarget("handler", "booking")`
+or `new IntentTarget("handler", "assistant")`.
+
+[source,csharp]
+----
+AIAgent agent = existingAgent.AsBuilder().UseRedisIntentRouting(matcher, new()
+{
+    Selection = new RedisIntentSelectionOptions
+    {
+        TargetType = "handler",
+        FallbackTarget = "assistant",
+        MinimumScoreMargin = 0.05,
+    },
+    Routes = new Dictionary<string, RedisIntentMiddlewareRoute>
+    {
+        ["booking"] = new()
+        {
+            RespondAsync = (context, ct) => Task.FromResult(
+                new AgentResponse(new ChatMessage(ChatRole.Assistant,
+                    "Synthetic reservation: Harbor Hotel, Boston."))),
+        },
+        ["assistant"] = new(), // Forward to the existing agent.
+    },
+}).Build();
+
+var session = await agent.CreateSessionAsync();
+Console.WriteLine((await agent.RunAsync("Find my booking", session)).Text);
+----
+
+`ConfigureOptionsAsync` can adjust cloned per-run options before either a direct
+handler or the inner agent executes. `ChatClientAgentRunOptions.ChatOptions` is
+also cloned. Other nested custom data follows its type's `Clone` implementation.
+The validated `RedisIntentRoutingDecision` is stored in forwarded run options
+under `RedisIntentMiddlewareOptions.DecisionPropertyName`; metadata is not added
+to model instructions automatically.
+
+Provide `RespondAsync`, `RespondStreamingAsync`, or both for a direct handler.
+A batch-only handler is converted to streaming updates; a streaming-only handler
+is aggregated for a non-streaming call. Forwarded streams are not buffered.
+Direct handlers skip the inner agent's history, context providers, and model.
+Hosts needing a complete transcript must persist those direct exchanges explicitly.
+
+== Model routing within one agent
+
+Use `RedisIntentRoutingChatClient` to keep a single native agent, session, and
+local transcript while choosing from a fixed registry of model clients.
+Author matching intents with `new IntentTarget("model", "planner")` or
+`new IntentTarget("model", "fast")` for this configuration:
+
+[source,csharp]
+----
+using var routingClient = new RedisIntentRoutingChatClient(matcher, new()
+{
+    Selection = new RedisIntentSelectionOptions
+    {
+        TargetType = "model",
+        FallbackTarget = "fast",
+        MinimumScoreMargin = 0.05,
+    },
+    Models = new Dictionary<string, RedisIntentModelProfile>
+    {
+        ["fast"] = new(fastModelId, fastClient),
+        ["planner"] = new(plannerModelId, plannerClient),
+    },
+});
+AIAgent agent = routingClient.AsAIAgent();
+var session = await agent.CreateSessionAsync();
+Console.WriteLine((await agent.RunAsync("Plan a multi-city trip", session)).Text);
+await foreach (var update in agent.RunStreamingAsync("Find my booking", session))
+    Console.Write(update.Text);
+----
+
+Selection happens once per native agent invocation using its original request
+messages. The complete automatic tool loop stays on the selected profile, and the
+next invocation is classified again. Different sessions can run concurrently.
+The registered model ID overrides the caller's default on cloned chat options.
+Model errors propagate; they never trigger a second model or fallback execution.
+The host owns and disposes the underlying clients and matcher.
+
+This client requires the native agent run context; standalone `GetResponseAsync`
+calls are unsupported. Use local message history. Provider-owned `ConversationId`
+and `ContinuationToken` values cannot be carried between profiles and are rejected.
+All registered clients must support the shared transcript's content, tools, and
+options. History and its token cost carry across models; the router does not
+normalize provider-specific content or tool schemas.
+
+== Shared selection policy
+
+Middleware and model routing use `RedisIntentSelectionOptions` and a copied host
+registry. Only the configured `TargetType`, registered references, and absent or
+empty-object target arguments are accepted. The service cannot supply model IDs,
+code, URLs, or instructions to execute. `FallbackTarget`, `MinScore`, score margin,
+transient-failure policy, `SelectTargetAsync`, and `AuthorizeTargetAsync` follow the
+routing-policy rules above. Authorization runs for every selected target,
+including fallback and host-selected targets; it is once per invocation for
+model routing, not once per internal tool call.
+
+The default query selector accepts text turns and selects the latest user text.
+Manual tool/approval continuations and multimodal input require an explicit
+`QuerySelector` or `SelectTargetAsync` policy. Automatic tool loops within a model
+routing invocation are supported. Supply current request messages, not replayed
+history. Bind authorization to trusted host identity.
+
+`OnSelectedAsync` observes a validated, authorized decision before execution.
+An observer failure stops execution; a selection notification does not indicate
+that the handler or model completed successfully. `RedisIntentSelector` exposes
+this policy separately for host code, including the workflow sample, without
+executing a target or persisting a decision.
+
+The {source-url}/samples/RedisIrisIntentRoutingHooks/README.md[integration hooks sample]
+shows intent creation and all three compositions, with an offline default and an
+explicit live mode. Its `HookConfiguration` maps shared `topic` intents onto each
+hook's host-owned behaviors. Workflow executors and conditional edges remain in
+that sample.
+
+== Sessions and persistence
+
+`RedisIntentRoutingSession` contains one child session per registered target used in the conversation.
+Each child is created, serialized, and restored using its own agent's framework methods.
+`ActiveTarget` records the last successfully completed turn; `LastDecision` exposes its reason, intent, and score in process and is not persisted.
+`StateBag` is preserved in the routing snapshot. Use stable router and specialist IDs across restarts.
+Restoration rejects missing specialists, changed specialist IDs, foreign router IDs, and incompatible snapshot versions.
+
+Use `SerializeSessionAsync` / `DeserializeSessionAsync` or the existing xref:redis-session-store.adoc[`AgentSessionStore` integration]
+to persist the routing agent. A session may not be run or serialized concurrently; dispose or fully consume its stream first.
+Different conversations can run concurrently, provided the supplied specialists and host callbacks support it.
+The host must still isolate sessions by authenticated caller and coordinate access across application instances.
+
+Each specialist keeps its own transcript. Switching agents does not transfer history automatically.
+Attach RAM and Context Retriever providers to specialists as needed, with explicit authorized identity bindings.
+The router itself writes no RAM events, preventing an additional router-level copy of each turn.
+Sharing a RAM conversation across specialists remains an application decision; do not reuse an arbitrary specialist's `AgentSession` for another agent.
+
+The adapter forwards response updates without buffering a full response and marks routing completion only after the stream is exhausted.
+Interrupted or failed runs may already have mutated child state or performed tool effects. There is no rollback or exactly-once guarantee.
+Save only successful turns; do not retry a partially executed specialist by running the fallback agent.
+The host owns the clients and agents and is responsible for their disposal.
+
+== Errors, diagnostics, and validation
+
+`IntentRouterException` exposes `StatusCode`, `ProblemType`, and `RetryAfter`, without retaining response bodies, prompts, or credentials.
+Caller cancellation propagates as cancellation. HTTP timeouts remain service failures.
+Activity source `Redis.Iris.IntentRouter` reports client operations and HTTP status.
+The specialist agent also reports routing reason through `Redis.Iris.AgentFramework.IntentRouting`;
+use `OnSelectedAsync` for middleware and model-selection observations.
+They do not record prompts, examples, target references, or credentials.
+
+The unit suite covers wire contracts, conditional writes, patch null handling, errors, native specialist histories, streaming, session restore, and authorization.
+Set `IRIS_INTENT_ROUTER_TEST_ENDPOINT`, `IRIS_INTENT_ROUTER_TEST_ROUTER_ID`, and `IRIS_INTENT_ROUTER_TEST_WRITE_KEY`
+to opt into the live contract test against a dedicated router. It creates and deletes one uniquely named intent.
+The offline notebook uses fixed classifications and is not a semantic quality benchmark.
+
+Refer to the https://redis.io/docs/latest/develop/ai/context-engine/intent-router/api-reference/[data-plane API],
+https://redis.io/docs/latest/develop/ai/context-engine/intent-router/manage-intents/[intent authoring guide], and
+https://redis.io/docs/latest/develop/ai/context-engine/intent-router/limits/[limits and errors] for service behavior.

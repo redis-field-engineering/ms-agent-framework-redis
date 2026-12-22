@@ -9,7 +9,7 @@
     <PackageProjectUrl>https://github.com/redis-field-engineering/ms-agent-framework-redis</PackageProjectUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageTags>redis;iris;agent-memory;context-retriever;agent-framework</PackageTags>
+    <PackageTags>redis;iris;agent-memory;context-retriever;intent-router;agent-framework</PackageTags>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <DebugType>embedded</DebugType>

@@ -2,7 +2,7 @@
 
 Redis Field Engineering’s preview .NET connectors provide durable Agent Framework history, owner-scoped memory recall, and authorized Redis Context Retriever tools. The packages are maintained by Redis Field Engineering; they are not Microsoft products.
 
-Use `Redis.Iris.AgentFramework` for the Microsoft Agent Framework integration. It brings in the `Redis.Iris.AgentMemory`, `Redis.Iris.ContextRetriever`, and `Redis.Iris.ContextRetriever.Modeling` packages; surface administration is available separately through `Redis.Iris.ContextRetriever.Management`.
+Use `Redis.Iris.AgentFramework` for the Microsoft Agent Framework integration. It brings in the `Redis.Iris.AgentMemory`, `Redis.Iris.ContextRetriever`, `Redis.Iris.ContextRetriever.Modeling`, and `Redis.Iris.IntentRouter` packages; surface administration is available separately through `Redis.Iris.ContextRetriever.Management`.
 
 Custom memory attribute filters are available in Iris mode through the SDK and owner-scoped agent recall. Add `Redis.Iris.AgentMemory.Management` separately to register server-side types through the Iris control-plane v2 API. See [the guide](docs/modules/ROOT/pages/custom-memory-types.adoc) and [runnable example](samples/RedisIrisCustomMemory).
 
@@ -54,6 +54,23 @@ History windows, summary length, recall filters, similarity thresholds, and reca
 
 Context Retriever is optional for memory-only applications. It complements remembered preferences with current records, such as a traveler's flight reservation. See the [Context Retriever guide](https://github.com/redis-field-engineering/ms-agent-framework-redis/blob/main/docs/context-retriever.md) for per-user tool authorization and credential rotation.
 
+## Intent Router
+
+`Redis.Iris.IntentRouter` provides typed intent matching and authoring against the Iris data-plane v1 API. Create the router and scoped keys through the Redis console or CLI, then use a write key to define intents and a read key in the agent host.
+
+`RedisIntentRoutingAgent` in `Redis.Iris.AgentFramework` dispatches to registered native `AIAgent` specialists. It supports streaming, independent specialist sessions, snapshot restoration, fallback policy, and per-turn authorization. Existing memory and Context Retriever providers can be attached to the specialists. The router does not write conversation history itself.
+
+Try the [standalone Intent Router sample](samples/RedisIrisIntentRouting/README.md) to create intents, inspect matches, and chat with specialists. Enable [routing in DevUI](samples/RedisIrisDevUI/README.md#intent-routing) to use those same intents with the existing memory and travel-context providers.
+
+The same package also provides `UseRedisIntentRouting` for native agent middleware
+and `RedisIntentRoutingChatClient` for selecting a model per invocation while
+keeping one agent session. Both use configurable target registries, fallback, and
+authorization through `RedisIntentSelectionOptions`. Try the
+[integration hooks sample](samples/RedisIrisIntentRoutingHooks/README.md); its
+conditional workflow example stays sample-only.
+
+See the [integration guide](docs/modules/ROOT/pages/intent-router.adoc), [live intent creation and routing notebook](notebooks/csharp/10-intent-authoring-and-agent-routing.ipynb), and [offline native routing lab](notebooks/csharp/11-native-agent-routing-lab.ipynb).
+
 ## Documentation
 
 - [Run the samples locally](https://github.com/redis-field-engineering/ms-agent-framework-redis/blob/main/LOCAL_DEVELOPMENT.md)
@@ -83,7 +100,7 @@ The libraries target `net8.0` and can be consumed by .NET 10 applications. The b
 
 ## License and package version
 
-This repository is licensed under [MIT](https://github.com/redis-field-engineering/ms-agent-framework-redis/blob/main/LICENSE). All seven packages use the same preview version, `0.1.2-preview`, declared in `src/Directory.Build.props`. Preview APIs may change before a stable release. A version in source does not mean the package has been published to NuGet.
+This repository is licensed under [MIT](https://github.com/redis-field-engineering/ms-agent-framework-redis/blob/main/LICENSE). All eight packages use the same preview version, `0.1.2-preview`, declared in `src/Directory.Build.props`. Preview APIs may change before a stable release. A version in source does not mean the package has been published to NuGet.
 
 ### Direct long-term memory writes
 

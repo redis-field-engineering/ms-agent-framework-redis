@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Redis.Iris.IntentRouter/Redis.Iris.IntentRouter.csproj" />
     <Project Path="src/Redis.AgentFramework.SessionStore/Redis.AgentFramework.SessionStore.csproj" />
     <Project Path="src/Redis.Iris.AgentMemory.Management/Redis.Iris.AgentMemory.Management.csproj" />
     <Project Path="src/Redis.Iris.ContextRetriever.Management/Redis.Iris.ContextRetriever.Management.csproj" />
@@ -9,6 +10,8 @@
     <Project Path="src/Redis.Iris.AgentFramework/Redis.Iris.AgentFramework.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/RedisIrisIntentRoutingHooks.Tests/RedisIrisIntentRoutingHooks.Tests.csproj" />
+    <Project Path="tests/Redis.Iris.IntentRouter.Tests/Redis.Iris.IntentRouter.Tests.csproj" />
     <Project Path="tests/Redis.AgentFramework.SessionStore.Tests/Redis.AgentFramework.SessionStore.Tests.csproj" />
     <Project Path="tests/Redis.Iris.AgentMemory.Management.Tests/Redis.Iris.AgentMemory.Management.Tests.csproj" />
     <Project Path="tests/Redis.Iris.ContextRetriever.Management.Tests/Redis.Iris.ContextRetriever.Management.Tests.csproj" />
@@ -21,6 +24,8 @@
     <Project Path="tests/Redis.Iris.AgentMemory.LiveTests/Redis.Iris.AgentMemory.LiveTests.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/RedisIrisIntentRoutingHooks/RedisIrisIntentRoutingHooks.csproj" />
+    <Project Path="samples/RedisIrisIntentRouting/RedisIrisIntentRouting.csproj" />
     <Project Path="samples/RedisIrisCustomMemory/RedisIrisCustomMemory.csproj" />
     <Project Path="samples/RedisIrisContextModel/RedisIrisContextModel.csproj" />
     <Project Path="samples/RedisIrisContextRetrieverFixed/RedisIrisContextRetrieverFixed.csproj" />

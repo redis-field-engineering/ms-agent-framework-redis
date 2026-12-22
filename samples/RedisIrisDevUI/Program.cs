@@ -50,7 +50,7 @@ endpoints.MapOpenAIResponses();
 endpoints.MapOpenAIConversations();
 endpoints.MapGet("/", (TravelUserAccessor users) => Results.Content(
     SamplePages.Dashboard(users.Current, settings.ShortTermWindow,
-        settings.AuthenticationRequired, settings.AccessTokenInspectorEnabled), "text/html"));
+        settings.AuthenticationRequired, settings.AccessTokenInspectorEnabled, settings.IntentRoutingEnabled), "text/html"));
 endpoints.MapRamEndpoints(settings.ShortTermWindow);
 endpoints.MapMemoryEditor(settings);
 endpoints.MapContextEndpoints();
@@ -59,6 +59,9 @@ Console.WriteLine(settings.AuthenticationRequired
     ? $"Redis Iris DevUI authentication: {(settings.Oidc is not null ? "Cognito OIDC" : "development sign-in token")} mode"
     : $"Redis Iris DevUI owner: {settings.OwnerId} (legacy single-user mode)");
 Console.WriteLine("Redis Context Retriever: configured (lazy MCP connection)");
+Console.WriteLine(settings.IntentRoutingEnabled
+    ? "Intent Router: select redis-iris-travel-router in DevUI (flights, hotels, general fallback)"
+    : "Intent Router: disabled; set DEVUI_INTENT_ROUTING_ENABLED=true to add the routed assistant");
 Console.WriteLine("Dashboard: http://localhost:5080/");
 Console.WriteLine("DevUI:     http://localhost:5080/devui");
 app.Run();
