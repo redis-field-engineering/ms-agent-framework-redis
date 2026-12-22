@@ -1,7 +1,6 @@
 // Copyright (c) Redis, Inc.
 
 using System.Diagnostics;
-using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -34,8 +33,8 @@ public sealed class RedisIntentRoutingAgent : AIAgent
         ArgumentException.ThrowIfNullOrWhiteSpace(options.Id);
         ArgumentNullException.ThrowIfNull(options.Agents);
         if (options.Agents.Count == 0) throw new ArgumentException("Register at least one target agent.", nameof(options));
-        ValidateScore(options.MinScore);
-        ValidateScore(options.MinimumScoreMargin);
+        RedisIntentMatchPolicy.ValidateScore(options.MinScore);
+        RedisIntentMatchPolicy.ValidateScore(options.MinimumScoreMargin);
         _matcher = matcher;
         _options = options;
         _agents = new(StringComparer.Ordinal);
@@ -128,7 +127,7 @@ public sealed class RedisIntentRoutingAgent : AIAgent
                 IntentMatchResult? result;
                 var serviceFailure = false;
                 try { result = await _matcher.MatchAsync(new(query, Limit: 2, MinScore: _options.MinScore), cancellationToken).ConfigureAwait(false); }
-                catch (IntentRouterException exception) when (_options.FallbackOnTransientFailure && IsTransient(exception)) { result = null; serviceFailure = true; }
+                catch (IntentRouterException exception) when (_options.FallbackOnTransientFailure && RedisIntentMatchPolicy.IsTransient(exception)) { result = null; serviceFailure = true; }
                 cancellationToken.ThrowIfCancellationRequested();
                 decision = serviceFailure ? Fallback(RedisIntentRoutingReason.ServiceFailure)
                     : SelectMatch(result ?? throw new RedisIntentRoutingException("The matcher returned no result."));
@@ -148,33 +147,11 @@ public sealed class RedisIntentRoutingAgent : AIAgent
         return new(agent, child.Session, decision);
     }
 
-    private RedisIntentRoutingDecision SelectMatch(IntentMatchResult result)
-    {
-        if (result.Items is null || result.Items.Any(item => item is null || string.IsNullOrWhiteSpace(item.Name) || !double.IsFinite(item.Score) || item.Score is < 0 or > 1))
-            throw new RedisIntentRoutingException("The matcher returned an invalid result.");
-        var matches = result.Items.OrderByDescending(item => item.Score).ToArray();
-        if (matches.Length == 0) return Fallback(RedisIntentRoutingReason.NoMatch);
-        if (matches.Length > 1 && matches[0].Score - matches[1].Score <= _options.MinimumScoreMargin)
-            return Fallback(RedisIntentRoutingReason.Ambiguous);
-        var best = matches[0];
-        if (best.Target is not { Type: "agent" } target || string.IsNullOrWhiteSpace(target.Ref) ||
-            target.Args is { } args && (args.ValueKind != JsonValueKind.Object || args.EnumerateObject().Any()))
-            throw new RedisIntentRoutingException("A matched intent must have an agent target with no dispatch arguments.");
-        return new(target.Ref, RedisIntentRoutingReason.Match, best.Name, best.Score);
-    }
+    private RedisIntentRoutingDecision SelectMatch(IntentMatchResult result) =>
+        RedisIntentMatchPolicy.Select(result, "agent", _options.MinimumScoreMargin, _options.FallbackTarget);
 
-    private RedisIntentRoutingDecision Fallback(RedisIntentRoutingReason reason) => _options.FallbackTarget is { } target
-        ? new(target, reason)
-        : throw new RedisIntentRoutingException($"Routing requires a fallback for {reason}, but none is configured.");
-
-    private static bool IsTransient(IntentRouterException exception) => exception.StatusCode switch
-    {
-        HttpStatusCode.RequestTimeout => true,
-        HttpStatusCode.Conflict => exception.ProblemType == "/errors/router-not-serving",
-        HttpStatusCode.FailedDependency => exception.ProblemType == "/errors/dependency-unavailable",
-        HttpStatusCode.ServiceUnavailable => true,
-        _ => false,
-    };
+    private RedisIntentRoutingDecision Fallback(RedisIntentRoutingReason reason) =>
+        RedisIntentMatchPolicy.Fallback(_options.FallbackTarget, reason);
 
     private RedisIntentRoutingSession GetSession(AgentSession? session) => session switch
     {
@@ -235,10 +212,6 @@ public sealed class RedisIntentRoutingAgent : AIAgent
         return session;
     }
 
-    private static void ValidateScore(double? value)
-    {
-        if (value is { } score && (!double.IsFinite(score) || score is < 0 or > 1)) throw new ArgumentOutOfRangeException(nameof(value));
-    }
     private sealed record Dispatch(AIAgent Agent, AgentSession Session, RedisIntentRoutingDecision Decision);
     private sealed record ChildSnapshot([property: JsonRequired] string AgentId, [property: JsonRequired] JsonElement State);
     private sealed record SessionSnapshot([property: JsonRequired] int Version, [property: JsonRequired] string RouterAgentId,

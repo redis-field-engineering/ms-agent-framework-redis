@@ -10,6 +10,10 @@ The [DevUI sample](../RedisIrisDevUI/README.md#intent-routing) uses the same
 [definitions and target registry](../Shared/TravelIntentDemo.cs), so the intents
 created here also work with its routed assistant.
 
+For examples of workflow dispatch, agent-run middleware, and model
+selection, see [Intent Router integration hooks](../RedisIrisIntentRoutingHooks/README.md).
+Those examples run offline by default and use a separate set of topic intents in live mode.
+
 ## Configure
 
 Provision an otherwise empty, dedicated test router and its scoped keys through

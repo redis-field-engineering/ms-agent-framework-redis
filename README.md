@@ -62,6 +62,13 @@ Context Retriever is optional for memory-only applications. It complements remem
 
 Try the [standalone Intent Router sample](samples/RedisIrisIntentRouting/README.md) to create intents, inspect matches, and chat with specialists. Enable [routing in DevUI](samples/RedisIrisDevUI/README.md#intent-routing) to use those same intents with the existing memory and travel-context providers.
 
+The same package also provides `UseRedisIntentRouting` for native agent middleware
+and `RedisIntentRoutingChatClient` for selecting a model per invocation while
+keeping one agent session. Both use configurable target registries, fallback, and
+authorization through `RedisIntentSelectionOptions`. Try the
+[integration hooks sample](samples/RedisIrisIntentRoutingHooks/README.md); its
+conditional workflow example stays sample-only.
+
 See the [integration guide](docs/modules/ROOT/pages/intent-router.adoc), [live intent creation and routing notebook](notebooks/csharp/10-intent-authoring-and-agent-routing.ipynb), and [offline native routing lab](notebooks/csharp/11-native-agent-routing-lab.ipynb).
 
 ## Documentation

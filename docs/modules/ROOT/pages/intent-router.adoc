@@ -2,7 +2,7 @@
 
 `Redis.Iris.IntentRouter` is a standalone client for the Iris Intent Router data-plane v1 API.
 It matches text, authors intents and examples, and checks router health.
-`Redis.Iris.AgentFramework` includes it and adds `RedisIntentRoutingAgent`, an `AIAgent` that dispatches to registered specialist agents.
+`Redis.Iris.AgentFramework` includes it and adds specialist routing, native agent middleware, and per-invocation model routing.
 
 Start with the {source-url}/notebooks/csharp/10-intent-authoring-and-agent-routing.ipynb[live authoring and routing notebook]
 or the {source-url}/notebooks/csharp/11-native-agent-routing-lab.ipynb[offline native routing lab].
@@ -111,7 +111,126 @@ Use the selection hook to retain a specialist for short follow-ups and pending t
 Without such a policy, input without user text follows the no-input fallback path.
 Keep caller identity and permission checks in trusted host code; neither prompt content nor a restored session grants access.
 An `IIntentMatcher` can also be called from a native workflow executor, with its decision consumed by conditional edges.
-This release does not add a Workflows dependency or a model-selection adapter.
+The conditional workflow remains a sample; the library has no Workflows dependency.
+
+== Native agent middleware
+
+Use `UseRedisIntentRouting` on the native `AIAgentBuilder` to handle some intents
+in code and forward others to the existing agent. Target types are configurable:
+this example expects intents authored with `new IntentTarget("handler", "booking")`
+or `new IntentTarget("handler", "assistant")`.
+
+[source,csharp]
+----
+AIAgent agent = existingAgent.AsBuilder().UseRedisIntentRouting(matcher, new()
+{
+    Selection = new RedisIntentSelectionOptions
+    {
+        TargetType = "handler",
+        FallbackTarget = "assistant",
+        MinimumScoreMargin = 0.05,
+    },
+    Routes = new Dictionary<string, RedisIntentMiddlewareRoute>
+    {
+        ["booking"] = new()
+        {
+            RespondAsync = (context, ct) => Task.FromResult(
+                new AgentResponse(new ChatMessage(ChatRole.Assistant,
+                    "Synthetic reservation: Harbor Hotel, Boston."))),
+        },
+        ["assistant"] = new(), // Forward to the existing agent.
+    },
+}).Build();
+
+var session = await agent.CreateSessionAsync();
+Console.WriteLine((await agent.RunAsync("Find my booking", session)).Text);
+----
+
+`ConfigureOptionsAsync` can adjust cloned per-run options before either a direct
+handler or the inner agent executes. `ChatClientAgentRunOptions.ChatOptions` is
+also cloned. Other nested custom data follows its type's `Clone` implementation.
+The validated `RedisIntentRoutingDecision` is stored in forwarded run options
+under `RedisIntentMiddlewareOptions.DecisionPropertyName`; metadata is not added
+to model instructions automatically.
+
+Provide `RespondAsync`, `RespondStreamingAsync`, or both for a direct handler.
+A batch-only handler is converted to streaming updates; a streaming-only handler
+is aggregated for a non-streaming call. Forwarded streams are not buffered.
+Direct handlers skip the inner agent's history, context providers, and model.
+Hosts needing a complete transcript must persist those direct exchanges explicitly.
+
+== Model routing within one agent
+
+Use `RedisIntentRoutingChatClient` to keep a single native agent, session, and
+local transcript while choosing from a fixed registry of model clients.
+Author matching intents with `new IntentTarget("model", "planner")` or
+`new IntentTarget("model", "fast")` for this configuration:
+
+[source,csharp]
+----
+using var routingClient = new RedisIntentRoutingChatClient(matcher, new()
+{
+    Selection = new RedisIntentSelectionOptions
+    {
+        TargetType = "model",
+        FallbackTarget = "fast",
+        MinimumScoreMargin = 0.05,
+    },
+    Models = new Dictionary<string, RedisIntentModelProfile>
+    {
+        ["fast"] = new(fastModelId, fastClient),
+        ["planner"] = new(plannerModelId, plannerClient),
+    },
+});
+AIAgent agent = routingClient.AsAIAgent();
+var session = await agent.CreateSessionAsync();
+Console.WriteLine((await agent.RunAsync("Plan a multi-city trip", session)).Text);
+await foreach (var update in agent.RunStreamingAsync("Find my booking", session))
+    Console.Write(update.Text);
+----
+
+Selection happens once per native agent invocation using its original request
+messages. The complete automatic tool loop stays on the selected profile, and the
+next invocation is classified again. Different sessions can run concurrently.
+The registered model ID overrides the caller's default on cloned chat options.
+Model errors propagate; they never trigger a second model or fallback execution.
+The host owns and disposes the underlying clients and matcher.
+
+This client requires the native agent run context; standalone `GetResponseAsync`
+calls are unsupported. Use local message history. Provider-owned `ConversationId`
+and `ContinuationToken` values cannot be carried between profiles and are rejected.
+All registered clients must support the shared transcript's content, tools, and
+options. History and its token cost carry across models; the router does not
+normalize provider-specific content or tool schemas.
+
+== Shared selection policy
+
+Middleware and model routing use `RedisIntentSelectionOptions` and a copied host
+registry. Only the configured `TargetType`, registered references, and absent or
+empty-object target arguments are accepted. The service cannot supply model IDs,
+code, URLs, or instructions to execute. `FallbackTarget`, `MinScore`, score margin,
+transient-failure policy, `SelectTargetAsync`, and `AuthorizeTargetAsync` follow the
+routing-policy rules above. Authorization runs for every selected target,
+including fallback and host-selected targets; it is once per invocation for
+model routing, not once per internal tool call.
+
+The default query selector accepts text turns and selects the latest user text.
+Manual tool/approval continuations and multimodal input require an explicit
+`QuerySelector` or `SelectTargetAsync` policy. Automatic tool loops within a model
+routing invocation are supported. Supply current request messages, not replayed
+history. Bind authorization to trusted host identity.
+
+`OnSelectedAsync` observes a validated, authorized decision before execution.
+An observer failure stops execution; a selection notification does not indicate
+that the handler or model completed successfully. `RedisIntentSelector` exposes
+this policy separately for host code, including the workflow sample, without
+executing a target or persisting a decision.
+
+The {source-url}/samples/RedisIrisIntentRoutingHooks/README.md[integration hooks sample]
+shows intent creation and all three compositions, with an offline default and an
+explicit live mode. Its `HookConfiguration` maps shared `topic` intents onto each
+hook's host-owned behaviors. Workflow executors and conditional edges remain in
+that sample.
 
 == Sessions and persistence
 
@@ -140,7 +259,9 @@ The host owns the clients and agents and is responsible for their disposal.
 
 `IntentRouterException` exposes `StatusCode`, `ProblemType`, and `RetryAfter`, without retaining response bodies, prompts, or credentials.
 Caller cancellation propagates as cancellation. HTTP timeouts remain service failures.
-Activity sources `Redis.Iris.IntentRouter` and `Redis.Iris.AgentFramework.IntentRouting` report operations, HTTP status, and routing reason.
+Activity source `Redis.Iris.IntentRouter` reports client operations and HTTP status.
+The specialist agent also reports routing reason through `Redis.Iris.AgentFramework.IntentRouting`;
+use `OnSelectedAsync` for middleware and model-selection observations.
 They do not record prompts, examples, target references, or credentials.
 
 The unit suite covers wire contracts, conditional writes, patch null handling, errors, native specialist histories, streaming, session restore, and authorization.

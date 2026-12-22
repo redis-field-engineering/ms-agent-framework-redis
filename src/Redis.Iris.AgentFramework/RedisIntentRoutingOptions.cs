@@ -38,9 +38,9 @@ public sealed record RedisIntentRoutingContext(IReadOnlyList<ChatMessage> Messag
 /// <summary>Reason for selecting a registered target.</summary>
 public enum RedisIntentRoutingReason
 {
-    /// <summary>An Iris intent selected the agent.</summary>
+    /// <summary>An Iris intent selected the target.</summary>
     Match,
-    /// <summary>A host policy selected the agent without calling Iris.</summary>
+    /// <summary>A host policy selected the target without calling Iris.</summary>
     HostPolicy,
     /// <summary>No classifiable user text was provided.</summary>
     NoInput,
@@ -52,8 +52,8 @@ public enum RedisIntentRoutingReason
     ServiceFailure,
 }
 
-/// <summary>Routing metadata for the last successfully completed turn. Never added to model instructions.</summary>
+/// <summary>Validated target selection metadata. Selection does not imply that execution completed.</summary>
 public sealed record RedisIntentRoutingDecision(string Target, RedisIntentRoutingReason Reason, string? IntentName = null, double? Score = null);
 
-/// <summary>A routing or authorization failure that does not run a fallback agent.</summary>
+/// <summary>A routing or authorization failure that does not execute a fallback target.</summary>
 public sealed class RedisIntentRoutingException(string message) : InvalidOperationException(message);
