@@ -15,5 +15,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="RedisIrisDevUI.Tests" />
+    <Compile Include="../Shared/TravelIntentDemo.cs" Link="TravelIntentDemo.cs" />
   </ItemGroup>
 </Project>

@@ -17,6 +17,7 @@ public sealed class SampleOptionsTests
         Assert.Equal(AgentMemoryApiMode.Legacy, settings.ApiMode);
         Assert.False(settings.AuthenticationRequired);
         Assert.False(settings.AccessTokenInspectorEnabled);
+        Assert.False(settings.IntentRoutingEnabled);
         Assert.Equal(4, settings.ShortTermWindow);
         Assert.Equal("gpt-4.1-mini", settings.Model);
         Assert.Equal("redis-iris-devui-shopper", settings.CreateLegacyUser().TravelerId);
@@ -62,6 +63,7 @@ public sealed class SampleOptionsTests
     [InlineData("DEVUI_ALLOW_REMOTE_ACCESS", "invalid")]
     [InlineData("REDIS_IRIS_DEMO_TELEMETRY", "invalid")]
     [InlineData("REDIS_IRIS_RAM_DELEGATED_AUTH", "true")]
+    [InlineData("DEVUI_INTENT_ROUTING_ENABLED", "invalid")]
     public void InvalidSettingsFailAtStartup(string name, string value)
     {
         var error = Assert.Throws<InvalidOperationException>(() => CreateOptions(new() { [name] = value }));
@@ -88,6 +90,27 @@ public sealed class SampleOptionsTests
         Assert.Equal(AgentMemoryApiMode.Iris, settings.ApiMode);
     }
 
+    [Fact]
+    public void RoutingRequiresOnlyTheRuntimeKeyAndIsExplicitlyEnabled()
+    {
+        var configuration = new Dictionary<string, string?>
+        {
+            ["IRIS_INTENT_ROUTER_URL"] = "https://router.example",
+            ["IRIS_INTENT_ROUTER_ID"] = "rtr_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            ["IRIS_INTENT_ROUTER_API_KEY"] = "test-read-key",
+        };
+        Assert.False(CreateOptions(configuration).IntentRoutingEnabled);
+        configuration["DEVUI_INTENT_ROUTING_ENABLED"] = "true";
+        var settings = CreateOptions(configuration);
+        Assert.True(settings.IntentRoutingEnabled);
+        Assert.Equal("test-read-key", settings.IntentRouterApiKey);
+        foreach (var key in new[] { "IRIS_INTENT_ROUTER_URL", "IRIS_INTENT_ROUTER_ID", "IRIS_INTENT_ROUTER_API_KEY" })
+        {
+            var missing = new Dictionary<string, string?>(configuration) { [key] = " " };
+            Assert.Contains(key, Assert.Throws<InvalidOperationException>(() => CreateOptions(missing)).Message);
+        }
+    }
+
     private static Dictionary<string, string?> OidcConfiguration() => new()
     {
         ["DEVUI_AUTH_MODE"] = "oidc",
@@ -99,7 +122,7 @@ public sealed class SampleOptionsTests
         ["DEVUI_OIDC_POST_LOGOUT_REDIRECT_URI"] = "http://localhost:5080/",
     };
 
-    private static SampleOptions CreateOptions(Dictionary<string, string?>? overrides = null)
+    internal static SampleOptions CreateOptions(Dictionary<string, string?>? overrides = null)
     {
         var values = new Dictionary<string, string?>
         {

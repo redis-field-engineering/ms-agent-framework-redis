@@ -20,6 +20,10 @@ internal sealed class SampleOptions
     public string Model { get; }
     public int ShortTermWindow { get; }
     public bool MemoryToolsEnabled { get; }
+    public bool IntentRoutingEnabled { get; }
+    public string? IntentRouterEndpoint { get; }
+    public string? IntentRouterId { get; }
+    public string? IntentRouterApiKey { get; }
     public bool RamDelegatedAuth { get; }
     public bool AllowRemoteAccess { get; }
     public bool ConsoleTelemetry { get; }
@@ -45,6 +49,13 @@ internal sealed class SampleOptions
         StoreId = Required(configuration, "REDIS_IRIS_STORE_ID");
         IrisApiKey = Required(configuration, "REDIS_IRIS_API_KEY");
         OpenAiApiKey = Required(configuration, "OPENAI_API_KEY");
+        IntentRoutingEnabled = ParseBoolean(configuration, "DEVUI_INTENT_ROUTING_ENABLED", false);
+        if (IntentRoutingEnabled)
+        {
+            IntentRouterEndpoint = RequiredRouterSetting("IRIS_INTENT_ROUTER_URL");
+            IntentRouterId = RequiredRouterSetting("IRIS_INTENT_ROUTER_ID");
+            IntentRouterApiKey = RequiredRouterSetting("IRIS_INTENT_ROUTER_API_KEY");
+        }
         ContextRetrieverEndpoint = Required(configuration, "REDIS_IRIS_CONTEXT_RETRIEVER_MCP_ENDPOINT");
         OwnerId = configuration["SAMPLE_OWNER_ID"] ?? "redis-iris-devui-shopper";
         Model = configuration["OPENAI_MODEL"] ?? "gpt-4.1-mini";
@@ -70,6 +81,9 @@ internal sealed class SampleOptions
             : UserDirectory.AgentCredential ?? (UserDirectory.IsMultiUser
                 ? null
                 : new ContextRetrieverCredential(Required(configuration, "REDIS_IRIS_CONTEXT_RETRIEVER_AGENT_KEY"), credentialVersion));
+
+        string RequiredRouterSetting(string name) => !string.IsNullOrWhiteSpace(configuration[name])
+            ? configuration[name]! : throw new InvalidOperationException($"Set {name} when DEVUI_INTENT_ROUTING_ENABLED=true.");
     }
 
     public TravelUser CreateLegacyUser() => new(

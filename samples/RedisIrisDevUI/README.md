@@ -211,6 +211,54 @@ REDIS_IRIS_SHORT_TERM_WINDOW="4"
 REDIS_IRIS_DEMO_TELEMETRY="false"
 ```
 
+## Intent routing
+
+Add a second DevUI agent that classifies turns with Iris and dispatches to native
+flight and hotel specialists. Each specialist uses the same authorized RAM and
+Context Retriever providers as the original assistant, with its own session and
+RAM history. Long-term recall remains shared within the current caller's owner
+scope. The router itself does not write RAM events.
+
+First follow the [standalone Intent Router sample](../RedisIrisIntentRouting/README.md)
+to configure a dedicated router and create the travel intents:
+
+```bash
+./scripts/run-intent-routing-demo.sh seed my_travel_demo
+./scripts/run-intent-routing-demo.sh match "Change my flight"
+```
+
+Then add the following to the repository root `.env.local`, alongside the DevUI's
+existing RAM, Context Retriever, and OpenAI configuration:
+
+```dotenv
+DEVUI_INTENT_ROUTING_ENABLED=true
+IRIS_INTENT_ROUTER_URL="https://your-router-service"
+IRIS_INTENT_ROUTER_ID="rtr_..."
+IRIS_INTENT_ROUTER_API_KEY="..."
+```
+
+Restart the runner or recreate the Compose service after changing settings. Open
+the dashboard for example queries, then choose **redis-iris-travel-router** in
+DevUI. Try “Change my flight”, “Find my hotel reservation”, and a flight question
+again in the same conversation. The original **redis-iris-travel-assistant** stays
+available for comparison. Each turn is classified afresh; include the topic in
+follow-ups. No match or an ambiguous match selects `general`; unknown targets and
+service failures fail the request. Thresholds and matching depend on the intents
+you configured, not just the example wording.
+
+The routed agent uses the same caller-isolated session persistence as the original
+assistant, including `REDIS_SESSION_CONNECTION_STRING` when configured. Its
+specialist sessions are saved together after successful runs. In-memory snapshots
+are lost on restart. Specialists share the current caller's tool permissions;
+their instructions describe roles, not separate authorization boundaries.
+
+In Jaeger, inspect `intent.route` spans and their `redis.iris.routing.reason` tag,
+along with Iris matching and specialist spans. The console sample's `match`
+command displays candidate targets and scores without a model call. DevUI uses
+only the read key and never creates or deletes intents; `seed`/`delete` are
+separate, explicit console commands. Remove the write key from the DevUI process
+environment if you use a separate runtime profile. Routing is disabled by default.
+
 ## Demonstrate both memory tiers
 
 1. Start a DevUI conversation and tell the agent your name and several travel preferences.

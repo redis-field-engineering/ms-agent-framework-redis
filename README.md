@@ -60,6 +60,8 @@ Context Retriever is optional for memory-only applications. It complements remem
 
 `RedisIntentRoutingAgent` in `Redis.Iris.AgentFramework` dispatches to registered native `AIAgent` specialists. It supports streaming, independent specialist sessions, snapshot restoration, fallback policy, and per-turn authorization. Existing memory and Context Retriever providers can be attached to the specialists. The router does not write conversation history itself.
 
+Try the [standalone Intent Router sample](samples/RedisIrisIntentRouting/README.md) to create intents, inspect matches, and chat with specialists. Enable [routing in DevUI](samples/RedisIrisDevUI/README.md#intent-routing) to use those same intents with the existing memory and travel-context providers.
+
 See the [integration guide](docs/modules/ROOT/pages/intent-router.adoc), [live intent creation and routing notebook](notebooks/csharp/10-intent-authoring-and-agent-routing.ipynb), and [offline native routing lab](notebooks/csharp/11-native-agent-routing-lab.ipynb).
 
 ## Documentation

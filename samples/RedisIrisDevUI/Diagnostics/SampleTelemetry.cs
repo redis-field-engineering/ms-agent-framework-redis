@@ -7,6 +7,8 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Redis.Iris.AgentMemory;
 using Redis.Iris.ContextRetriever;
+using Redis.Iris.AgentFramework;
+using Redis.Iris.IntentRouter;
 
 namespace RedisIrisDevUI;
 
@@ -26,6 +28,8 @@ internal static class SampleTelemetry
                     .AddSource(TravelAgentRegistration.TelemetrySourceName)
                     .AddSource(AgentMemoryDiagnostics.ActivitySourceName)
                     .AddSource(ContextRetrieverDiagnostics.ActivitySourceName)
+                    .AddSource(RedisIntentRoutingAgent.ActivitySourceName)
+                    .AddSource(RedisIntentRouterClient.ActivitySourceName)
                     .AddOtlpExporter())
                 .WithMetrics(metrics => metrics
                     .AddMeter(AgentMemoryDiagnostics.MeterName)
@@ -39,7 +43,9 @@ internal static class SampleTelemetry
         var activityListener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == AgentMemoryDiagnostics.ActivitySourceName ||
-                source.Name == ContextRetrieverDiagnostics.ActivitySourceName,
+                source.Name == ContextRetrieverDiagnostics.ActivitySourceName ||
+                source.Name == RedisIntentRoutingAgent.ActivitySourceName ||
+                source.Name == RedisIntentRouterClient.ActivitySourceName,
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity => Console.WriteLine(
                 $"TRACE      : operation={activity.OperationName} status={activity.Status} duration_ms={activity.Duration.TotalMilliseconds:F1}"),
